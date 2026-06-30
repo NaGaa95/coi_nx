@@ -17,7 +17,8 @@
   CONFIG_VAR_INT(screen_width); \
   CONFIG_VAR_INT(screen_height); \
   CONFIG_VAR_INT(show_fps); \
-  CONFIG_VAR_INT(unlock_fps);
+  CONFIG_VAR_INT(unlock_fps); \
+  CONFIG_VAR_STR(language);
 
 Config config;
 
@@ -28,9 +29,11 @@ int screen_height = 720;
 static inline void parse_var(const char *name, const char *value) {
   #define CONFIG_VAR_INT(var) if (!strcmp(name, #var)) { config.var = atoi(value); return; }
   #define CONFIG_VAR_FLOAT(var) if (!strcmp(name, #var)) { config.var = atof(value); return; }
+  #define CONFIG_VAR_STR(var) if (!strcmp(name, #var)) { snprintf(config.var, sizeof(config.var), "%s", value); return; }
   CONFIG_VARS
   #undef CONFIG_VAR_INT
   #undef CONFIG_VAR_FLOAT
+  #undef CONFIG_VAR_STR
 }
 
 int read_config(const char *file) {
@@ -41,6 +44,7 @@ int read_config(const char *file) {
   config.screen_height = -1;
   config.show_fps = 0;
   config.unlock_fps = 0; // 30 fps (engine default) unless enabled
+  snprintf(config.language, sizeof(config.language), "auto"); // follow Switch language
 
   FILE *f = fopen(file, "r");
   if (f == NULL)
@@ -74,9 +78,11 @@ int write_config(const char *file) {
 
   #define CONFIG_VAR_INT(var) fprintf(f, "%s %d\n", #var, config.var)
   #define CONFIG_VAR_FLOAT(var) fprintf(f, "%s %g\n", #var, config.var)
+  #define CONFIG_VAR_STR(var) fprintf(f, "%s %s\n", #var, config.var)
   CONFIG_VARS
   #undef CONFIG_VAR_INT
   #undef CONFIG_VAR_FLOAT
+  #undef CONFIG_VAR_STR
 
   fclose(f);
 

@@ -45,6 +45,9 @@ You're going to need devkitA64 and the following devkitPro packages:
   1280×720 handheld / 1920×1080 docked.
 * `show_fps` — `1` draws an on-screen FPS counter in the top-left corner.
 * `unlock_fps` — `1` unlocks the framerate from 30 to 60 fps.
+* `language` — `auto` follows the Switch system language; or force one with a
+  2-letter code (`en`, `fr`, `de`, `es`, `it`, `ja`, …). Falls back to English
+  if the game has no assets for it.
 
 ### Credits
 

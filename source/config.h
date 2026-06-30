@@ -28,7 +28,8 @@ typedef struct {
   int screen_width;
   int screen_height;
   int show_fps;
-  int unlock_fps;  // 1 = patch the engine frame limiter from 30 to 60 fps
+  int unlock_fps;     // 1 = patch the engine frame limiter from 30 to 60 fps
+  char language[8];   // "auto" = follow the Switch language, else "en"/"fr"/...
 } Config;
 
 extern Config config;

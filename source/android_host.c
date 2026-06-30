@@ -522,7 +522,31 @@ void AConfiguration_fromAssetManager(AConfiguration *c, AAssetManager *m) { (voi
 
 int32_t AConfiguration_getMcc(AConfiguration *c) { (void)c; return 0; }
 int32_t AConfiguration_getMnc(AConfiguration *c) { (void)c; return 0; }
-void    AConfiguration_getLanguage(AConfiguration *c, char *out) { (void)c; out[0]='e'; out[1]='n'; }
+// The engine selects its locale from this 2-letter code (English if the game has
+// no assets for it). config.language overrides; "auto" follows the Switch system
+// language (Settings -> System -> Language).
+void AConfiguration_getLanguage(AConfiguration *c, char *out) {
+  (void)c;
+  static char lang[2];
+  static int done = 0;
+  if (!done) {
+    done = 1;
+    if (config.language[0] && strcmp(config.language, "auto") != 0) {
+      lang[0] = config.language[0];
+      lang[1] = config.language[1] ? config.language[1] : config.language[0];
+    } else {
+      u64 code = 0;
+      if (R_SUCCEEDED(setInitialize())) {
+        setGetSystemLanguage(&code);
+        setExit();
+      }
+      lang[0] = code ? (char)(code & 0xff)        : 'e';
+      lang[1] = code ? (char)((code >> 8) & 0xff) : 'n';
+    }
+  }
+  out[0] = lang[0];
+  out[1] = lang[1];
+}
 void    AConfiguration_getCountry(AConfiguration *c, char *out) { (void)c; out[0]='U'; out[1]='S'; }
 int32_t AConfiguration_getOrientation(AConfiguration *c) { (void)c; return 2; /* LAND */ }
 int32_t AConfiguration_getTouchscreen(AConfiguration *c) { (void)c; return 3; /* FINGER */ }
