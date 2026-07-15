@@ -367,14 +367,14 @@ void android_host_create_input_queue(ANativeActivity *activity) {
   AInputQueue *iq = calloc(1, sizeof(*iq));
   pthread_mutex_init(&iq->mtx, NULL);
   iq->fd = fake_fd_alloc(FFD_INPUTQ, iq);
-  g_input_queue = iq;
+  __atomic_store_n(&g_input_queue, iq, __ATOMIC_RELEASE);
   debugPrintf("android_host: input queue fd=%d\n", iq->fd);
   if (activity->callbacks->onInputQueueCreated)
     activity->callbacks->onInputQueueCreated(activity, iq);
 }
 
 void android_host_post_input(const AInputEvent *ev) {
-  AInputQueue *iq = g_input_queue;
+  AInputQueue *iq = __atomic_load_n(&g_input_queue, __ATOMIC_ACQUIRE);
   if (!iq)
     return;
   pthread_mutex_lock(&iq->mtx);
@@ -387,6 +387,10 @@ void android_host_post_input(const AInputEvent *ev) {
   pthread_mutex_unlock(&iq->mtx);
   if (l)
     looper_wake(l);
+}
+
+int android_host_input_ready(void) {
+  return __atomic_load_n(&g_input_queue, __ATOMIC_ACQUIRE) != NULL;
 }
 
 int AInputQueue_attachLooper(AInputQueue *queue, ALooper *looper, int ident, void *callback, void *data) {

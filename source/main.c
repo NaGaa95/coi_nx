@@ -90,6 +90,53 @@ static void platform_rumble(void *self, int idx, float low, float high) {
   hidSendVibrationValues(rumble_dev[1], vals, 2);
 }
 
+// The game's physical-controller path turns a MotionEvent into four keyboard
+// bits and therefore limits movement to eight directions.  Keep the latest
+// Switch stick vector packed into one atomic word so the player-input query can
+// use it without changing the menu input path.
+typedef union {
+  struct { float x, y; } axis;
+  uint64_t bits;
+} PackedStickAxes;
+
+static uint64_t stick_axes_bits;
+
+static void set_stick_axes(float x, float y) {
+  PackedStickAxes v = { .axis = { x, y } };
+  __atomic_store_n(&stick_axes_bits, v.bits, __ATOMIC_RELEASE);
+}
+
+static void get_stick_axes(float *x, float *y) {
+  PackedStickAxes v;
+  v.bits = __atomic_load_n(&stick_axes_bits, __ATOMIC_ACQUIRE);
+  *x = v.axis.x;
+  *y = v.axis.y;
+}
+
+typedef float (*GetFilterDataFn)(void *self, unsigned filter, unsigned controller);
+static GetFilterDataFn orig_get_filter_data;
+static uintptr_t player_input_update_rx;
+
+static float get_filter_data_wrapper(void *self, unsigned filter, unsigned controller) {
+  const uintptr_t caller = (uintptr_t)__builtin_return_address(0);
+  const float original = orig_get_filter_data(self, filter, controller);
+
+  // ViewerApp registers filters 19/20 twice: once for the digital keyboard
+  // directions and once for the virtual d-pad X/Y axes.  Override only the two
+  // calls made while PlayerInputManager builds Mickey's movement vector.  Menu
+  // and UI queries continue through the untouched engine path.
+  float x, y;
+  if (filter == 19 && caller == player_input_update_rx + 0x84) {
+    get_stick_axes(&x, &y);
+    return x;
+  }
+  if (filter == 20 && caller == player_input_update_rx + 0xb0) {
+    get_stick_axes(&x, &y);
+    return -y; // Android/virtual-d-pad Y points down.
+  }
+  return original;
+}
+
 #define HOOK(sym, wrap) trace_hook_raw(so_find_addr(&game_mod, sym), so_find_addr_rx(&game_mod, sym), wrap)
 #define HOOK_FMOD(sym, wrap) trace_hook_raw(so_find_addr(&fmod_mod, sym), so_find_addr_rx(&fmod_mod, sym), wrap)
 
@@ -99,6 +146,10 @@ static void install_traces(void) {
   orig_onloaded     = (void *)HOOK("_ZN2oz7GAMELIB13OnLevelLoadedEPNS_3AppE", onloaded_wrapper);
   orig_onloadfailed = (void *)HOOK("_ZN2oz7GAMELIB17OnLevelLoadFailedEPNS_3AppE", onloadfailed_wrapper);
   (void)HOOK("_ZN2oz12AndroidInput17SetPlatformRumbleEiff", platform_rumble);
+  player_input_update_rx = so_find_addr_rx(&game_mod,
+      "_ZN2oz18PlayerInputManager6UpdateEfRKNS_7Vector3Ei");
+  orig_get_filter_data = (void *)HOOK("_ZN2oz5Input13GetFilterDataEjj",
+                                      get_filter_data_wrapper);
   (void)HOOK_FMOD("android_getCpuFeatures", fmod_cpufeatures_override);
 
   if (config.unlock_fps) {
@@ -217,6 +268,14 @@ static const PadKeyMap pad_keys[] = {
 
 static PadState pad;
 static u64 pad_prev = 0;
+static unsigned stick_neutral_samples = 0;
+static int stick_ready = 0;
+static int stick_force_neutral = 0;
+static int pad_connected = 0;
+
+#define STICK_DEADZONE 0.15f
+#define MENU_STICK_THRESHOLD 0.24f
+#define STICK_NEUTRAL_SAMPLES 8
 
 static void send_key(int keycode, int down, int source) {
   AInputEvent ev;
@@ -239,43 +298,95 @@ static void send_pad_keys(const PadKeyMap *map, unsigned n, u64 down, u64 change
 static void update_gamepad(void) {
   padUpdate(&pad);
   const u64 down = padGetButtons(&pad);
+  const int connected = padIsConnected(&pad);
+
+  // The lifecycle thread creates the Android queue asynchronously.  Do not
+  // latch a transient first HID sample before the engine can receive the
+  // matching release event.
+  if (!android_host_input_ready() || !connected) {
+    set_stick_axes(0.0f, 0.0f);
+    pad_prev = 0;
+    stick_neutral_samples = 0;
+    stick_ready = 0;
+    stick_force_neutral = 1;
+    pad_connected = connected;
+    return;
+  }
+
+  // Start calibration when Player 1/handheld actually becomes available, not
+  // while padUpdate is still returning an empty pre-connection state.
+  if (!pad_connected) {
+    pad_connected = 1;
+    pad_prev = 0;
+    stick_neutral_samples = 0;
+    stick_ready = 0;
+    stick_force_neutral = 1;
+  }
+
   const u64 changed = down ^ pad_prev;
 
   send_pad_keys(pad_face, 4, down, changed);
   send_pad_keys(pad_keys, sizeof(pad_keys) / sizeof(*pad_keys), down, changed);
 
-  // Directions. The engine reads the left stick as the analog AXIS_X/AXIS_Y it
-  // gets via getX/getY (== ev.x[0]/ev.y[0]) and digitises it to direction keys.
-  // It only clears the *perpendicular* keys when an axis is exactly +/-1.0, so a
-  // raw stick gets stuck in a corner (e.g. left key never released when sliding
-  // up). Emit a canonical 8-way vector instead: cardinals as +/-1.0 (clears the
-  // other axis -> slide corner<->edge freely), diagonals as +/-0.7 (both set).
-  float cx = 0.0f, cy = 0.0f;
+  // Preserve the complete radial stick vector for gameplay.  The inner
+  // deadzone is removed and the remaining range is rescaled to 0..1, so there
+  // is no jump in magnitude at its edge and every angle remains available.
+  float ax = 0.0f, ay = 0.0f;
   const float dpx = (float)((down & HidNpadButton_Right) != 0)
                   - (float)((down & HidNpadButton_Left)  != 0);
   const float dpy = (float)((down & HidNpadButton_Down)  != 0)
                   - (float)((down & HidNpadButton_Up)    != 0);
-  if (dpx != 0.0f || dpy != 0.0f) {                 // d-pad takes priority
-    const float k = (dpx != 0.0f && dpy != 0.0f) ? 0.7f : 1.0f;
-    cx = dpx * k; cy = dpy * k;
+  const int dpad_active = dpx != 0.0f || dpy != 0.0f;
+  if (dpad_active) {                                 // d-pad takes priority
+    const float k = (dpx != 0.0f && dpy != 0.0f) ? 0.70710678f : 1.0f;
+    ax = dpx * k;
+    ay = dpy * k;
   } else {
     const float scale = 1.0f / 32767.0f;
     const HidAnalogStickState ls = padGetStickPos(&pad, 0);
     const float lx =  (float)ls.x * scale;
     const float ly = -(float)ls.y * scale;          // Android AXIS_Y points down
-    if (lx * lx + ly * ly > 0.12f) {                // radial deadzone (~0.35)
-      const float ax = fabsf(lx), ay = fabsf(ly);
-      const float sx = lx < 0.0f ? -1.0f : 1.0f;
-      const float sy = ly < 0.0f ? -1.0f : 1.0f;
-      if      (ay < ax * 0.5f) { cx = sx;        cy = 0.0f; }      // left/right
-      else if (ax < ay * 0.5f) { cx = 0.0f;      cy = sy; }        // up/down
-      else                     { cx = sx * 0.7f; cy = sy * 0.7f; } // diagonal
+    const float magnitude = sqrtf(lx * lx + ly * ly);
+    if (magnitude > STICK_DEADZONE) {
+      const float clamped = fminf(magnitude, 1.0f);
+      const float output = (clamped - STICK_DEADZONE) / (1.0f - STICK_DEADZONE);
+      ax = (lx / magnitude) * output;
+      ay = (ly / magnitude) * output;
     }
   }
 
-  // re-send only when the 8-way direction changes (per-frame would spin menus)
+  // Some controllers report one stale/non-centred sample when HID first
+  // becomes available.  Arm stick input only after a short run of neutral
+  // samples; this takes about 16 ms at the port's 500 Hz input polling rate.
+  if (!stick_ready) {
+    if (!dpad_active && ax == 0.0f && ay == 0.0f) {
+      if (++stick_neutral_samples >= STICK_NEUTRAL_SAMPLES)
+        stick_ready = 1;
+    } else {
+      stick_neutral_samples = 0;
+    }
+    if (!stick_ready)
+      ax = ay = 0.0f;
+  }
+  set_stick_axes(ax, ay);
+
+  // The engine still needs digital directions while a menu is active.  Feed
+  // its existing MotionEvent handler a stable canonical vector.  Keep the
+  // original, larger threshold for this digital path so stick drift cannot
+  // scroll menus; gameplay uses the smaller continuous deadzone above.
+  float cx = 0.0f, cy = 0.0f;
+  if (dpad_active || ax * ax + ay * ay > MENU_STICK_THRESHOLD * MENU_STICK_THRESHOLD) {
+    const float abs_x = fabsf(ax), abs_y = fabsf(ay);
+    const float sx = ax < 0.0f ? -1.0f : 1.0f;
+    const float sy = ay < 0.0f ? -1.0f : 1.0f;
+    if      (abs_y < abs_x * 0.5f) { cx = sx;            cy = 0.0f; }
+    else if (abs_x < abs_y * 0.5f) { cx = 0.0f;          cy = sy; }
+    else                           { cx = sx * 0.70710678f; cy = sy * 0.70710678f; }
+  }
+
+  // Re-send only when the menu direction changes (per-frame would spin menus).
   static float pcx = 0.0f, pcy = 0.0f;
-  if (cx != pcx || cy != pcy) {
+  if (stick_force_neutral || cx != pcx || cy != pcy) {
     pcx = cx; pcy = cy;
     AInputEvent ev;
     memset(&ev, 0, sizeof(ev));
@@ -286,6 +397,7 @@ static void update_gamepad(void) {
     ev.x[0] = cx;   // AXIS_X (getX)
     ev.y[0] = cy;   // AXIS_Y (getY)
     android_host_post_input(&ev);
+    stick_force_neutral = 0;
   }
 
   pad_prev = down;
@@ -483,8 +595,8 @@ int main(void) {
   ANativeActivity_onCreate(&g_activity, NULL, 0);
 
   // pad/touch setup
-  padConfigureInput(8, HidNpadStyleSet_NpadStandard);
-  padInitializeAny(&pad);
+  padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+  padInitializeDefault(&pad);
   hidInitializeTouchScreen();
 
   // drive the Android lifecycle on a helper thread

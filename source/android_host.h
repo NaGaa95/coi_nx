@@ -119,6 +119,7 @@ void android_host_create_input_queue(ANativeActivity *activity);
 
 // push a fully-formed event into the input queue and wake the game's looper
 void android_host_post_input(const AInputEvent *ev);
+int  android_host_input_ready(void);
 
 // the game called ANativeActivity_finish(): set when it wants to quit
 extern volatile int android_host_finish_requested;
