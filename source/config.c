@@ -16,7 +16,6 @@
 #define CONFIG_VARS \
   CONFIG_VAR_INT(screen_width); \
   CONFIG_VAR_INT(screen_height); \
-  CONFIG_VAR_INT(show_fps); \
   CONFIG_VAR_INT(unlock_fps); \
   CONFIG_VAR_INT(xbox_layout); \
   CONFIG_VAR_STR(language);
@@ -43,7 +42,6 @@ int read_config(const char *file) {
   memset(&config, 0, sizeof(Config));
   config.screen_width = -1; // auto
   config.screen_height = -1;
-  config.show_fps = 0;
   config.unlock_fps = 0; // 30 fps (engine default) unless enabled
   config.xbox_layout = 0; // Nintendo face buttons; 1 = Xbox
   snprintf(config.language, sizeof(config.language), "auto"); // follow Switch language

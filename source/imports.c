@@ -38,7 +38,6 @@
 #include "libc_shim.h"
 #include "android_host.h"
 #include "opensl.h"
-#include "fps_overlay.h"
 
 extern uintptr_t __cxa_atexit;
 extern uintptr_t __stack_chk_fail;
@@ -410,11 +409,6 @@ static EGLBoolean eglMakeCurrentHook(EGLDisplay dpy, EGLSurface draw, EGLSurface
   }
   return r;
 }
-static EGLBoolean eglSwapBuffersHook(EGLDisplay dpy, EGLSurface surf) {
-  if (config.show_fps)
-    fps_overlay_render();
-  return eglSwapBuffers(dpy, surf);
-}
 static void glClearHook(GLbitfield mask) {
   glClear(mask);
   static int once = 0;
@@ -688,7 +682,7 @@ DynLibFunction dynlib_functions[] = {
   { "eglCreateContext", (uintptr_t)&eglCreateContextHook },
   { "eglCreateWindowSurface", (uintptr_t)&eglCreateWindowSurfaceHook },
   { "eglMakeCurrent", (uintptr_t)&eglMakeCurrentHook },
-  { "eglSwapBuffers", (uintptr_t)&eglSwapBuffersHook },
+  { "eglSwapBuffers", (uintptr_t)&eglSwapBuffers },
   { "eglDestroySurface", (uintptr_t)&eglDestroySurface },
   { "eglDestroyContext", (uintptr_t)&eglDestroyContext },
 
