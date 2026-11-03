@@ -45,6 +45,10 @@ You're going to need devkitA64 and the following devkitPro packages:
   1280×720 handheld / 1920×1080 docked.
 * `show_fps` — `1` draws an on-screen FPS counter in the top-left corner.
 * `unlock_fps` — `1` unlocks the framerate from 30 to 60 fps.
+* `xbox_layout` — default `0` keeps the Nintendo face buttons. Set `xbox_layout 1`
+  to swap A/B and X/Y, like the GTA: Chinatown Wars port: B (bottom) jumps and
+  confirms in menus; A (right) throws apples and cancels in menus.
+  Restart the game after changing `/switch/coi/config.txt`.
 * `language` — `auto` follows the Switch system language; or force one with a
   2-letter code (`en`, `fr`, `de`, `es`, `it`, `ja`, …). Falls back to English
   if the game has no assets for it.

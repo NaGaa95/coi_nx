@@ -253,12 +253,18 @@ static void set_screen_size(int w, int h) {
 
 typedef struct { u64 hid; int keycode; } PadKeyMap;
 
-// Face buttons (Nintendo layout): A = jump/confirm, B/X/Y the other actions.
-static const PadKeyMap pad_face[] = {
+// Face buttons, selected by config.xbox_layout. Xbox swaps A/B and X/Y.
+static const PadKeyMap pad_face_nintendo[] = {
   { HidNpadButton_A, AKEYCODE_BUTTON_A },  // A (right)  -> jump/confirm (eng 1)
   { HidNpadButton_B, AKEYCODE_BUTTON_B },  // B (bottom) -> action (eng 33)
   { HidNpadButton_X, AKEYCODE_BUTTON_Y },  // X (top)    -> action (eng 34)
   { HidNpadButton_Y, AKEYCODE_K85 },       // Y (left)   -> action (eng 32)
+};
+static const PadKeyMap pad_face_xbox[] = {
+  { HidNpadButton_B, AKEYCODE_BUTTON_A },  // B (bottom) -> jump/confirm (eng 1)
+  { HidNpadButton_A, AKEYCODE_BUTTON_B },  // A (right)  -> action (eng 33)
+  { HidNpadButton_Y, AKEYCODE_BUTTON_Y },  // Y (left)   -> action (eng 34)
+  { HidNpadButton_X, AKEYCODE_K85 },       // X (top)    -> action (eng 32)
 };
 static const PadKeyMap pad_keys[] = {
   { HidNpadButton_Plus,  AKEYCODE_BACK },  // Start  -> pause menu (BACK)
@@ -325,7 +331,7 @@ static void update_gamepad(void) {
 
   const u64 changed = down ^ pad_prev;
 
-  send_pad_keys(pad_face, 4, down, changed);
+  send_pad_keys(config.xbox_layout ? pad_face_xbox : pad_face_nintendo, 4, down, changed);
   send_pad_keys(pad_keys, sizeof(pad_keys) / sizeof(*pad_keys), down, changed);
 
   // Preserve the complete radial stick vector for gameplay.  The inner

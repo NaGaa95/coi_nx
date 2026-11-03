@@ -29,6 +29,7 @@ typedef struct {
   int screen_height;
   int show_fps;
   int unlock_fps;     // 1 = patch the engine frame limiter from 30 to 60 fps
+  int xbox_layout;    // 0 = Nintendo face buttons (default), 1 = Xbox
   char language[8];   // "auto" = follow the Switch language, else "en"/"fr"/...
 } Config;
 
