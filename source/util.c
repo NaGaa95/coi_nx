@@ -16,6 +16,7 @@
 
 #include "util.h"
 #include "config.h"
+#include "nx2_platform.h"
 
 #ifdef DEBUG_LOG
 
@@ -71,7 +72,11 @@ int debugPrintf(char *text, ...) {
 
 // boost the CPU to 1785MHz while loading
 void cpu_boost(int on) {
+#ifdef __SWITCH2__
+  nx2SetCpuBoost(on);
+#else
   appletSetCpuBoostMode(on ? ApmCpuBoostMode_FastLoad : ApmCpuBoostMode_Normal);
+#endif
 }
 
 // The engine opens its data archive by the path getObbPath() returns. Locate the

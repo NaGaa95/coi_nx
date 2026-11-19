@@ -32,12 +32,20 @@ A `config.txt` is created on first run. Saves and `config.txt` live in
 > This will not work in applet/album mode Launch via a **title override**
 > (hold R on an installed game) or a forwarder.
 
+**Nintendo Switch 2:** use `coi_nx2.nro` instead of `coi_nx.nro`, in the same folder with the
+same files, and start it from kaiHEN's Homebrew Menu (hold R while launching a game).
+It runs at 1080p in handheld mode and at the TV's resolution, up to 2160p, when docked.
+
 ### How to build
 
 You're going to need devkitA64 and the following devkitPro packages:
 
 * `switch-mesa`
 * `switch-libdrm_nouveau`
+
+For the Switch 2 (`coi_nx2.nro`), build with `make SWITCH2=1`. It needs the ounce-devkit's libounce
+and libkaihen, and the Switch 2 Mesa SDK (`mesa-26.2.7-switch2-horizon-sdk`) in
+`portlibs/switch2` or given with `SWITCH2_MESA=<path>`.
 
 ### config.txt
 

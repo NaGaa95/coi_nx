@@ -11,6 +11,7 @@
 #include <malloc.h>
 #include <string.h>
 #include "util.h"
+#include "nx2_platform.h"
 
 // ---------------------------------------------------------------------------
 // OpenSL ES ABI (we declare the slice we need rather than pull Android headers)
@@ -212,7 +213,12 @@ static void player_start(Player *p) {
 
   p->pump_run = true;
   // priority just above the main thread (0x2C) to avoid underrun; -2 = any core
-  if (R_FAILED(threadCreate(&p->pump, pump_thread, p, NULL, 0x8000, 0x2B, -2))) {
+#ifdef __SWITCH2__
+  const int core = nx2NextWorkerCore();
+#else
+  const int core = -2;
+#endif
+  if (R_FAILED(threadCreate(&p->pump, pump_thread, p, NULL, 0x8000, 0x2B, core))) {
     debugPrintf("OpenSL: pump threadCreate failed -- no audio\n");
     p->pump_run = false;
     return;

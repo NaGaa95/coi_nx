@@ -10,6 +10,11 @@
 
 #define TRAMP_SIZE 0x4000
 
+#ifdef __SWITCH2__
+// kaiHEN's code mapping (libkaihen, see so_util.c)
+Result __nx_jit_map_code(void *rx_addr, void *src_addr, size_t size);
+#endif
+
 static uint8_t *g_tramp_src;            // writable heap buffer (trampoline code)
 static uint8_t *g_tramp_rx;             // executable alias (valid after trace_finalize)
 static size_t   g_tramp_off;
@@ -52,7 +57,11 @@ void trace_finalize(void) {
   if (!g_tramp_src)
     return;
   armDCacheFlush(g_tramp_src, TRAMP_SIZE);
+#ifdef __SWITCH2__
+  __nx_jit_map_code(g_tramp_rx, g_tramp_src, TRAMP_SIZE);
+#else
   svcMapProcessCodeMemory(envGetOwnProcessHandle(), (u64)g_tramp_rx, (u64)g_tramp_src, TRAMP_SIZE);
   svcSetProcessMemoryPermission(envGetOwnProcessHandle(), (u64)g_tramp_rx, TRAMP_SIZE, Perm_Rx);
+#endif
   armICacheInvalidate(g_tramp_rx, TRAMP_SIZE);
 }
